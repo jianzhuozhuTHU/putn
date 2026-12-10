@@ -1,0 +1,61 @@
+<!-- Headless copy of putn_launch/simulation.launch: no gzclient, no rviz, no gnome-terminal.
+     controller.py (keyboard teleop / auto switch) is started by run_demo.py through a pty. -->
+<launch>
+  <arg name="scene" default="map1"/>
+
+  <include file="$(find putn_map)/launch/start.launch">
+    <arg name="world" value="$(find putn_map)/worlds/$(arg scene).world"/>
+    <arg name="gui" value="false"/>
+  </include>
+
+  <include file="$(find scout_gazebo_sim)/launch/spawn_scout_v2.launch">
+    <arg name="x" value="0"/>
+    <arg name="y" value="0"/>
+    <arg name="z" value="1"/>
+  </include>
+
+  <!-- A-LOAM (aloam_velodyne_HDL_32.launch without rviz). Map resolutions as recommended in the
+       PUTN README ("mapping_line_resolution" 0.03, "mapping_plane_resolution" 0.05); with the
+       A-LOAM defaults (0.2/0.4) the map is too sparse for plane fitting under the robot. -->
+  <arg name="line_res" default="0.03"/>
+  <arg name="plane_res" default="0.05"/>
+  <param name="scan_line" type="int" value="32" />
+  <param name="mapping_skip_frame" type="int" value="1" />
+  <param name="minimum_range" type="double" value="0.3"/>
+  <param name="mapping_line_resolution" type="double" value="$(arg line_res)"/>
+  <param name="mapping_plane_resolution" type="double" value="$(arg plane_res)"/>
+  <node pkg="aloam_velodyne" type="ascanRegistration" name="ascanRegistration" output="log" />
+  <node pkg="aloam_velodyne" type="alaserOdometry" name="alaserOdometry" output="log" />
+  <node pkg="aloam_velodyne" type="alaserMapping" name="alaserMapping" output="log" />
+
+  <node pkg="tf" type="static_transform_publisher" name="world_to_camera_init" args="0 0 0 0 0 0 /world /camera_init 10" />
+  <node pkg="tf" type="static_transform_publisher" name="camera_to_link" args="0 0 -0.4 0 0 0 /aft_mapped /base_link 10" />
+
+  <node pkg="waypoint_generator" name="waypoint_generator" type="waypoint_generator">
+      <remap from="~goal" to="/goal"/>
+      <param name="waypoint_type" value="manual-lonely-waypoint"/>
+  </node>
+
+  <node pkg="putn" type="global_planning_node" name="global_planning_node" output="screen" required="true">
+      <remap from="~waypoints" to="/waypoint_generator/waypoints"/>
+      <remap from="~map"       to="/laser_cloud_map"/>
+      <rosparam command="load" file="$(find putn)/config/for_simulation/$(arg scene).yaml"/>
+  </node>
+
+  <node pkg="putn" type="local_obs_node" name="local_obs_node" output="log" required="true">
+      <remap from="~map" to="/velodyne_points"/>
+      <param name="map/resolution" value="0.1" />
+      <param name="map/local_x_l"  value="-1.8"/>
+      <param name="map/local_x_u"  value="1.8"/>
+      <param name="map/local_y_l"  value="-1.8"/>
+      <param name="map/local_y_u"  value="1.8"/>
+      <param name="map/local_z_l"  value="-0.5"/>
+      <param name="map/local_z_u"  value="0.4"/>
+  </node>
+
+  <node pkg="gpr" type="gpr_path" name="gpr_path" output="log" required="true">
+      <param name="file/cfg_path" type="string" value="$(find gpr)/config/hyperparam.txt"/>
+  </node>
+
+  <node name="local_planner" pkg="local_planner" type="local_planner.py" output="log"/>
+</launch>
